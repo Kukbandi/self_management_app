@@ -1,0 +1,39 @@
+ZÁPISNÍK
+
+Jen vyzkoušet na počítači
+  Otevři index.html dvojklikem v Chromu nebo Edgi. Funguje hned, bez internetu.
+
+Nainstalovat do telefonu a počítače
+  Telefon umí nainstalovat jen aplikaci z webové adresy (https), proto se složka
+  musí jednou nahrát na nějaký hosting statických stránek, například Netlify,
+  Cloudflare Pages nebo GitHub Pages. Nahraj celý obsah složky, nic se nenastavuje.
+
+  Pak otevři adresu, kterou dostaneš:
+  iPhone         Safari > Sdílet > Přidat na plochu
+  Android        Chrome > nabídka se třemi tečkami > Přidat na plochu / Instalovat
+  Windows, Mac   Chrome nebo Edge > ikona instalace v adresním řádku
+
+Kde jsou poznámky
+  Jen v zařízení, kde je napíšeš. Na hosting se neposílají, je tam pouze prázdná
+  aplikace. Kdo zná adresu, uvidí svůj vlastní prázdný zápisník.
+  Bez synchronizace má každé zařízení svůj vlastní zápisník.
+
+Synchronizace mezi zařízeními (nepovinná)
+  1. Na GitHubu založ druhý repozitář, například zapisnik-data. Musí být
+     soukromý (Private). Zapni u něj Add a README file.
+  2. Na GitHubu vytvoř token: Settings > Developer settings > Personal access
+     tokens > Fine-grained tokens > Generate new token.
+       Repository access: Only select repositories, jen zapisnik-data
+       Permissions: Contents, Read and write
+     Token se ukáže jen jednou, ulož si ho do správce hesel.
+  3. V zápisníku: Archiv > Synchronizace, vyplň jmeno/zapisnik-data a token.
+     Totéž udělej v každém zařízení.
+  Token nikomu neposílej a nenahrávej na GitHub. Kdo ho má, může poznámky číst.
+
+Záloha a přenos
+  Archiv > Zálohovat uloží soubor. Archiv > Nahrát zálohu ho v jiném zařízení
+  sloučí s tím, co tam už je. U každé poznámky vyhraje novější verze.
+  Zálohuj občas: smazáním dat prohlížeče nebo aplikace se smažou i poznámky.
+  Poznámky z otevřeného index.html a z webové adresy jsou oddělené, přenese je záloha.
+
+Písma Unbounded a Rubik jsou pod licencí SIL OFL (složka fonts).

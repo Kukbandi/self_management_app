@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="cs" data-local>
+<head>
+<meta charset="utf-8">
+<title>Zápisník</title>
+<meta name="description" content="Osobní denní zápisník">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f0b433">
+<meta name="apple-mobile-web-app-title" content="Zápisník">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<script>
+// na webové adrese se aplikace dá nainstalovat a funguje i bez internetu
+if(location.protocol.startsWith('http')){
+  const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.append(l);
+  navigator.serviceWorker?.register('sw.js').catch(()=>{});
+}
+</script>
+<style>
+/* Tři barvy: zlatý papír, krémový papír, černá. Stejné ve světlém i tmavém režimu. */
+@font-face{font-family:Unbounded;src:url(fonts/unbounded-latin-ext-wght-normal.woff2) format("woff2");font-weight:200 900;font-display:swap;unicode-range:U+100-24F,U+2C7-2C8}
+@font-face{font-family:Unbounded;src:url(fonts/unbounded-latin-wght-normal.woff2) format("woff2");font-weight:200 900;font-display:swap;unicode-range:U+0-FF,U+2013-2026}
+@font-face{font-family:Rubik;src:url(fonts/rubik-latin-ext-wght-normal.woff2) format("woff2");font-weight:300 900;font-display:swap;unicode-range:U+100-24F,U+2C7-2C8,U+20AC}
+@font-face{font-family:Rubik;src:url(fonts/rubik-latin-wght-normal.woff2) format("woff2");font-weight:300 900;font-display:swap;unicode-range:U+0-FF,U+2013-2026,U+2212}
+:root{--gold:#f0b433;--cream:#fffaeb;--ink:#14100a;--brown:#5a3d08;--sand:#f7e6bd;--lite:#ffd15c;--g:24px}
+*,*::before,*::after{box-sizing:border-box}*{min-width:0}
+html{background:var(--gold)}
+body{margin:0;min-height:100dvh;color-scheme:light;background:url(paper.webp) 0 0/600px,var(--gold);color:var(--ink);font:400 19px/1.35 Rubik,"Segoe UI",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,p,ol{margin:0;padding:0}ol{list-style:none}
+button,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:10px}
+[hidden]{display:none!important}
+svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+.big{font-family:Unbounded,Rubik,sans-serif;font-weight:900;letter-spacing:-.05em}
+.quiet{color:var(--brown);font-size:16px;min-height:44px}.quiet:hover{color:var(--ink)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:20px;padding:16px var(--g) 0;font-size:16px;font-weight:500}
+header a,header .back{color:var(--ink);text-decoration:none;min-height:44px;display:flex;align-items:center;font-weight:500}
+header a[aria-current]{font-weight:700;text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:7px}
+.ar{margin-left:auto;display:flex;margin-right:-12px}
+.ar button{width:44px;height:44px;display:grid;place-items:center}
+.ar svg{width:24px;height:24px;stroke-width:3}
+.ar button:disabled{opacity:.28;cursor:default}
+header claude-share{margin-left:auto}header .ar+claude-share{margin-left:0}
+#status{font-size:16px;padding:8px var(--g) 0;max-width:62ch}
+</style>
+<header>
+  <a id="nav-day" href="#dnes">Dnes</a><a id="nav-arch" href="#archiv">Archiv</a><button class="back" id="back" hidden>Zpět k psaní</button>
+  <div class="ar" id="turn"><button id="prev" aria-label="Předchozí den"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button id="next" aria-label="Další den"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div>
+</header>
+<p id="status" role="status" hidden></p>
+
+<style>
+#day{padding:20px 0 120px}
+.head{position:relative;padding:0 var(--g)}
+.head h1{line-height:1}
+.date{display:flex;align-items:baseline;gap:10px;margin-left:-3px}
+#num{font-size:76px;letter-spacing:-.08em;line-height:.95}
+#mon{font-size:25px;font-weight:600;letter-spacing:-.03em}
+#wd{display:block;font-size:40px;margin-top:8px}
+#sub{min-height:26px;margin-top:8px}
+#tick{position:absolute;right:var(--g);bottom:14px;width:92px;height:74px;stroke-width:13}
+#tick.fresh path{stroke-dasharray:1;animation:draw .5s cubic-bezier(.6,0,.2,1)}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes wipe{from{clip-path:inset(-4px 100% -4px -4px)}to{clip-path:inset(-4px)}}
+.page{padding:22px calc(var(--g) - 12px) 0}
+#hint{color:var(--brown);font-size:17px;max-width:46ch;padding:0 12px 16px}
+#notes{display:grid;gap:9px}
+#notes li,#writer{display:flex;align-items:flex-start;border-radius:24px;padding:0 12px}
+#notes li::before,#writer::before{content:"";flex:none;width:8px;height:8px;margin:18px 14px 0 0;border-radius:50%;background:var(--ink)}
+.main{flex:1}
+.txt{display:block;width:100%;text-align:left;padding:9px 0;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:10px}
+button.txt{cursor:text}.sorting button.txt{cursor:pointer}
+li.x .txt{color:var(--brown)}li.x .txt span{text-decoration:line-through;text-decoration-color:var(--ink);text-decoration-thickness:2px}
+#notes li.o:not(.cur,.edit){border:2px solid var(--ink);padding-left:10px;padding-right:10px}
+#notes li.o.done:not(.cur,.edit){border-color:#a87716}
+#notes li.i,#notes li.cur,#notes li.edit{background:url(paper.webp) 0 0/600px,var(--cream);padding-top:3px;padding-bottom:5px}
+li.i .txt{font-weight:700}
+li.fresh{animation:wipe .35s ease-out}
+.sorting li:not(.cur,.x,.o,.i) .txt{color:var(--brown)}
+.wrote{flex:none;height:44px;margin-left:10px;display:flex;align-items:center;gap:7px;font-size:14px}
+.wrote::after{content:"";width:24px;height:24px;border:2px solid var(--ink);border-radius:50%}
+.wrote[aria-pressed=true]::after{background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffd15c' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 13 5 5L19 7'/%3E%3C/svg%3E") center/20px no-repeat}
+#notes textarea,#draft{display:block;width:100%;resize:none;border:0;background:none;padding:9px 0;outline:0;line-height:inherit;field-sizing:content;min-height:44px}
+textarea::placeholder{color:var(--brown);opacity:1}
+#notes .more{font-size:17px;line-height:1.4;padding:0 8px 10px 0;min-height:36px}
+#notes li.cur{scroll-margin:110px 0 90px;padding:8px 16px 16px 12px}#notes li.cur::before{margin-top:21px}
+li.cur .txt{font-size:23px;font-weight:700;line-height:1.3}li.cur .txt span{text-decoration:none!important;color:var(--ink)}
+.pick{display:grid;gap:8px;padding-top:6px}
+.pick button{height:50px;border-radius:25px;font-size:18px;font-weight:500;text-align:left;padding:0 18px}
+.pick [data-do=x]{background:var(--sand)}.pick [data-do=x] span{text-decoration:line-through;text-decoration-thickness:2px}
+.pick [data-do=o]{border:2px solid var(--ink);padding:0 16px}
+.pick [data-do=i]{background:var(--gold)}
+.pick button:hover{box-shadow:inset 0 0 0 2px var(--ink)}
+.pick button[aria-pressed=true]{background:var(--ink);color:var(--lite)}
+.pick .quiet{background:none;height:44px;font-size:17px;box-shadow:none!important;text-decoration:underline;text-underline-offset:5px}
+.do{display:flex;align-items:center;gap:18px;font-size:16px;font-weight:500;padding-bottom:4px}
+.do button{min-height:44px}.do .ok{background:var(--ink);color:var(--lite);border-radius:22px;padding:0 20px}
+.do time{margin-left:auto;font-weight:400;color:#75664c;font-size:15px;padding-right:6px}
+#writer{margin-top:9px}#writer::before{background:none;border:2px solid var(--brown)}
+#writer:focus-within::before{background:var(--ink);border-color:var(--ink)}
+#draft{flex:1}
+#add{flex:none;height:44px;padding:0 2px 0 12px;font-size:16px;font-weight:700}
+#foot{display:flex;gap:22px;padding:14px 12px 0}
+#corner{position:fixed;right:0;bottom:0;z-index:2;min-width:214px;height:calc(76px + env(safe-area-inset-bottom,0px));padding:0 34px env(safe-area-inset-bottom,0px) 50px;border-radius:76px 0 0 0;background:var(--ink);color:var(--lite);font-weight:700}
+#corner:hover{color:#fff}
+#corner:focus-visible{outline-color:var(--cream);outline-offset:-8px;border-radius:76px 0 0 0}
+@media(max-width:374px){#num{font-size:66px}#mon{font-size:21px}#wd{font-size:34px}#tick{width:74px;height:60px}}
+@media(max-height:460px) and (pointer:coarse){.typing #corner{display:none}}
+@media(min-width:860px){
+  :root{--g:max(40px,calc(50vw - 520px))}
+  #day{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);padding:44px var(--g) 140px}
+  .head{padding:0}.page{padding:8px 0 0;max-width:600px}
+  #num{font-size:104px}#mon{font-size:29px}#wd{font-size:54px;margin-top:12px}#sub{margin-top:14px}
+  #tick{position:static;display:block;width:150px;height:121px;margin-top:22px}
+}
+</style>
+<main id="day">
+  <div class="head">
+    <h1><span class="date"><span id="num" class="big"></span> <span id="mon" class="big"></span></span> <span id="wd" class="big"></span></h1>
+    <p id="sub"></p>
+    <svg id="tick" viewBox="0 0 104 84" role="img" aria-label="Den je splněný" hidden><path pathLength="1" d="M8 46C20 54 30 64 38 76C52 46 70 24 96 8"/></svg>
+  </div>
+  <div class="page" id="page">
+    <p id="hint" hidden>Škrtni, co je hotové nebo už neřešíš. Zakroužkuj, co patří do kalendáře nebo to-do listu. Větší nápad si rozepiš.</p>
+    <ol id="notes"></ol>
+    <form id="writer"><textarea id="draft" rows="1" enterkeyhint="send" aria-label="Nová poznámka" placeholder="Piš dál…"></textarea><button id="add" hidden>Přidat</button></form>
+    <div id="foot" hidden></div>
+  </div>
+</main>
+<button id="corner" hidden></button>
+
+<style>
+#arch{display:flex;flex-direction:column;min-height:calc(100dvh - 60px);padding-top:28px}
+.month{display:flex;align-items:center;padding:0 var(--g)}
+#mname{font-size:42px;line-height:1.1;margin-left:-2px}
+#myear{padding:6px var(--g) 26px}
+.sheet{flex:1;background:url(paper.webp) 0 0/600px,var(--cream);border-radius:76px 0 0 0;padding:44px 17px 20px;display:flex;flex-direction:column}
+#grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px 0;text-align:center;font-size:20px;font-weight:500}
+#grid i{font-style:normal;font-size:14px;font-weight:400;color:#75664c}
+#grid button{height:84px;display:grid;justify-items:center;align-content:start;font-weight:500;border-radius:20px}
+#grid button:disabled{color:#75664c;cursor:default}
+#grid span{width:40px;height:40px;display:grid;place-items:center;border-radius:50%}
+#grid .now{background:var(--gold)}
+#grid button:not(:disabled):hover span{background:var(--sand)}
+#grid svg{width:31px;height:24px;stroke-width:3.6;margin-top:1px}
+.data{margin-top:auto;padding:16px 7px 0;display:flex;flex-wrap:wrap;gap:0 22px}
+.data .quiet{color:#75664c;font-size:15px}
+@media(min-width:860px){
+  #arch{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-rows:auto auto 1fr;padding:44px 0 0 var(--g)}
+  .month{display:contents}#mname{font-size:54px;grid-row:1}#myear{padding:8px 0 0;grid-row:2}.month .ar{margin:14px 0 0 -11px;grid-row:3;grid-column:1;align-self:start}
+  .sheet{grid-column:2;grid-row:1/4;padding:56px max(40px,calc(50vw - 520px)) 24px 56px}
+}
+#toast{position:fixed;left:var(--g);bottom:96px;background:var(--ink);color:#fff;padding:0 22px;height:52px;border-radius:26px;display:flex;align-items:center;gap:18px;z-index:5;white-space:nowrap;font-size:17px}
+#toast button{font-weight:700;color:var(--lite);min-height:44px}
+</style>
+<main id="arch" hidden>
+  <div class="month"><h1 id="mname" class="big"></h1><div class="ar"><button id="mprev" aria-label="Předchozí měsíc"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button><button id="mnext" aria-label="Další měsíc"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div>
+  <p id="myear"></p>
+  <div class="sheet"><div id="grid"></div>
+    <div class="data"><button id="backup" class="quiet" hidden>Zálohovat</button><button id="restore" class="quiet">Nahrát zálohu</button><button id="syopen" class="quiet" hidden>Synchronizace</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+  </div>
+</main>
+<style>
+#sy{border:0;margin:auto;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:28px 24px 24px;border-radius:28px;background:url(paper.webp) 0 0/600px,var(--cream);color:var(--ink);font-size:17px;line-height:1.45}
+#sy::backdrop{background:rgb(20 16 10/.55)}
+#sy h2{margin:0 0 10px;font-size:25px;line-height:1.15}
+#sy form,#syon{display:grid;gap:14px;margin-top:16px}
+#sy label{display:grid;gap:6px;font-weight:500;font-size:16px}
+#sy input{font:inherit;font-size:17px;font-weight:400;color:inherit;width:100%;height:50px;padding:0 18px;border:2px solid var(--ink);border-radius:25px;background:#fff}
+#symsg{font-weight:500}
+#sy .row{display:flex;align-items:center;gap:20px}
+#sy .go{height:50px;padding:0 24px;border-radius:25px;background:var(--ink);color:var(--lite);font-weight:700}
+#sy .go:disabled{opacity:.5}
+#sy .quiet{color:var(--ink);text-decoration:underline;text-underline-offset:5px}
+</style>
+<dialog id="sy" aria-labelledby="syh">
+  <h2 id="syh" class="big">Synchronizace</h2>
+  <div id="syoff"><p>Poznámky se uloží do tvého soukromého repozitáře na GitHubu a stejně nastavená zařízení si je z něj berou.</p>
+    <form id="syform"><label>Repozitář<input id="syrepo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="jmeno/zapisnik-data" required></label><label>Přístupový token<input id="sytoken" type="password" autocomplete="off" placeholder="github_pat_…" required></label><div class="row"><button class="go" id="sygo">Propojit</button><button type="button" class="quiet" data-sy="close">Zavřít</button></div></form></div>
+  <div id="syon" hidden><p id="syinfo"></p><div class="row"><button class="go" data-sy="now">Synchronizovat</button><button class="quiet" data-sy="off">Odpojit</button><button class="quiet" data-sy="close">Zavřít</button></div></div>
+  <p id="symsg" role="status" style="margin-top:14px" hidden></p>
+</dialog>
+<div id="toast" role="status" hidden><span></span><button id="undo">Vrátit</button></div>
+
+<script>
+
+{
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const LS={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch{}}};
+
+/* ---------- datum ---------- */
+const p2=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const today=()=>key(new Date());
+const at=k=>{const [y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+const fmt=(k,o)=>at(k).toLocaleDateString('cs-CZ',o);
+const short=k=>fmt(k,{day:'numeric',month:'long'});
+const wday=k=>cap(fmt(k,{weekday:'long'}));
+const pl=(n,a,b,c)=>n+' '+(n===1?a:n>1&&n<5?b:c);
+
+/* ---------- data ----------
+   Jeden dokument na den: {date, done, notes:{id:{text,t,s,at,done,more,del}}}
+   s: ''=neroztříděno, x=škrtnuto, o=zakroužkováno, i=nápad. done u poznámky = zapsáno jinam. at = den vyřízení.
+   Ukládají se jen změny (update slévá pole), takže se telefon a počítač navzájem nepřepíšou. */
+let server={},pend={},busy={},col=null,loaded=false,retry=0,PK='zapisnik-ceka';
+const obj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const merge=(a,b)=>{const r={...a};for(const k in b)r[k]=obj(b[k])&&obj(r[k])?merge(r[k],b[k]):b[k];return r};
+const keep=()=>{const all=merge(busy,pend);LS.set(PK,Object.keys(all).length?JSON.stringify(all):'')};
+const day=d=>{let r=server[d]||{date:d,done:0,notes:{}};if(busy[d])r=merge(r,busy[d]);if(pend[d])r=merge(r,pend[d]);return r};
+const notes=d=>Object.entries(day(d).notes||{}).filter(([,n])=>obj(n)&&!n.del&&n.text).map(([id,n])=>({s:'',at:'',more:'',done:false,...n,id,date:d})).sort((a,b)=>a.t-b.t||(a.id<b.id?-1:1));
+const dates=()=>[...new Set([...Object.keys(server),...Object.keys(busy),...Object.keys(pend)])].filter(d=>notes(d).length).sort();
+const open=d=>notes(d).filter(n=>!n.s).length;
+const complete=d=>!!day(d).done&&notes(d).length>0&&!open(d);
+function patch(d,p){pend[d]=merge(pend[d]||{},p);keep();flush(d);touch(d)}
+// Každá část poznámky má vlastní čas změny (f), aby se úprava textu v jednom zařízení a škrtnutí v druhém navzájem nesmazaly.
+const PART={text:['text'],s:['s','at','done'],more:['more'],del:['del']};
+const stamp=(n,g)=>Number(n.f?n.f[g]||n.t:n.m||n.t)||0;
+function setNote(d,id,p){
+  const m=Date.now(),o=day(d).notes?.[id],f={};
+  if(o&&!o.f)for(const g in PART)f[g]=stamp(o,g);
+  for(const g in PART)if(PART[g].some(k=>k in p))f[g]=m;
+  patch(d,{notes:{[id]:{...p,m,f}}});
+}
+const pump=()=>{for(const d of Object.keys(pend)){if(Object.keys(busy).length>3)break;flush(d)}};
+async function flush(d){
+  if(!col||busy[d]||!pend[d]||Object.keys(busy).length>3)return;
+  const b=busy[d]=pend[d];delete pend[d];
+  try{
+    const ref=col.doc(d);
+    try{await ref.update(b)}
+    catch(e){
+      if(e?.code!=='invalid_argument')throw e;
+      const s=await ref.get();
+      if(s.exists||s.metadata?.fromCache)throw e;
+      await ref.set(merge({date:d,done:0,notes:{}},b));
+    }
+    server[d]=merge(server[d]||{date:d,done:0,notes:{}},b);
+    delete busy[d];keep();if(!Object.keys(pend).length&&loaded)say('');
+    pump();
+  }catch(e){
+    delete busy[d];pend[d]=merge(b,pend[d]||{});keep();
+    say(e?.code==='quota_exceeded'?'Úložiště je plné. Poslední změny zatím drží jen tento prohlížeč.':'Poslední změny ještě nejsou uložené, drží je tento prohlížeč. Zkouším to znovu.');
+    clearTimeout(retry);retry=setTimeout(pump,e?.code==='unavailable'?4000:20000);
+  }
+}
+function say(t){$('status').textContent=t;$('status').hidden=!t}
+
+/* ---------- stav obrazovky ---------- */
+const st={view:'day',date:today(),sort:false,cur:null,month:today().slice(0,7)};
+let ed=null,fresh=null,freshTick=false,shown=today(),lastDel=null,toastT=0;
+const nextOpen=(d,after)=>{const l=notes(d),i=l.findIndex(n=>n.id===after);return [...l.slice(i+1),...l.slice(0,i+1)].find(n=>!n.s)?.id||null};
+
+function route(){
+  const h=location.hash.slice(1),m=h.match(/^den-(\d{4}-\d\d-\d\d)$/),was=st.view+st.date;
+  st.view=h==='archiv'?'arch':'day';
+  if(st.view==='day')st.date=m&&m[1]<today()?m[1]:today();
+  if(st.view+st.date!==was){st.sort=false;st.cur=null;ed=null;scrollTo(0,0)}
+  render();
+}
+const go=d=>{const h=d===today()?'dnes':'den-'+d;if(location.hash==='#'+h)route();else location.hash=h};
+
+/* ---------- vykreslení ---------- */
+const TICK='<svg viewBox="0 0 26 20" aria-hidden="true"><path d="M3 11C6 13 8 15 10 18C13 11 17 6 23 2"/></svg>';
+function render(){
+  const a=st.view==='arch',s=!a&&st.sort;
+  $('day').hidden=a;$('arch').hidden=!a;
+  $('nav-day').hidden=$('nav-arch').hidden=s;$('back').hidden=!s;$('turn').hidden=a||s||st.date===today();
+  for(const [i,on] of [['nav-arch',a],['nav-day',!a&&st.date===today()]])on?$(i).setAttribute('aria-current','page'):$(i).removeAttribute('aria-current');
+  if(a)$('corner').hidden=true;
+  a?renderArch():renderDay();
+}
+function noteHTML(n){
+  const cur=st.sort&&st.cur===n.id,editing=ed===n.id,T=(s,l)=>`<button data-do="${s}" aria-pressed="${n.s===s}"><span>${l}</span></button>`;
+  const d=new Date(n.t),time=key(d)===n.date?d.getHours()+':'+p2(d.getMinutes()):'';
+  if(editing)return `<div class="main"><textarea id="edit" data-f="text" rows="1" aria-label="Upravit poznámku">${esc(n.text)}</textarea><div class="do"><button class="ok" data-do="ok">Hotovo</button><button data-do="del">Smazat</button><time>${time}</time></div></div>`;
+  return `<div class="main"><button class="txt" data-do="pick"><span>${esc(n.text)}</span></button>`+
+    (n.s==='i'?`<textarea class="more" id="more-${esc(n.id)}" data-f="more" rows="1" placeholder="Co od toho čekám?" aria-label="Rozvést nápad">${esc(n.more)}</textarea>`:'')+
+    (cur?`<div class="pick">${T('x','Škrtnout')}${T('o','Zakroužkovat')}${T('i',n.s==='i'?'Nápad':'Nápad, rozepsat')}${n.s?'<button class="quiet" data-do="skip">Další</button>':''}</div>`:'')+'</div>'+
+    (n.s==='o'&&!cur?`<button class="wrote" data-do="wrote" aria-pressed="${!!n.done}" title="Už to mám v kalendáři nebo to-do listu">Zapsáno</button>`:'');
+}
+function renderDay(){
+  const d=st.date,isToday=d===today(),l=notes(d),left=open(d),ok=complete(d);
+  if(st.sort&&!l.length)st.sort=false;
+  $('num').textContent=at(d).getDate()+'.';
+  $('mon').textContent=short(d).replace(/^[\d.\s]+/,'');$('wd').textContent=wday(d);
+  $('sub').textContent=st.sort?(left?cap(left<5&&left>1?'zbývají ':'zbývá ')+pl(left,'poznámka','poznámky','poznámek'):'Všechno je roztříděné'):d.slice(0,4)===today().slice(0,4)?'':d.slice(0,4);
+  $('page').classList.toggle('sorting',st.sort);
+  const tk=$('tick');tk.toggleAttribute('hidden',!ok);tk.classList.toggle('fresh',freshTick);
+  $('hint').hidden=!st.sort||!left||dates().some(complete); // vysvětlivka jen do první splněné stránky
+  const all=[...new Set([...dates(),today()])].sort(),pv=all.filter(x=>x<d).pop(),nx=all.find(x=>x>d);
+  $('prev').disabled=!pv;$('prev').dataset.d=pv||'';$('next').disabled=!nx;$('next').dataset.d=nx||'';
+  // řádky se mění jen tam, kde se něco změnilo; rozepsané pole se nikdy nepřekreslí
+  const box=$('notes'),have=new Map([...box.children].map(e=>[e.dataset.id,e])),act=document.activeElement;
+  l.forEach((n,ix)=>{
+    let e=have.get(n.id);have.delete(n.id);
+    const sig=JSON.stringify([d,n.s,n.done,ed===n.id,st.sort,st.sort&&st.cur===n.id]),full=sig+n.text+'\u0001'+n.more;
+    const typing=e&&act?.tagName==='TEXTAREA'&&e.contains(act);
+    if(!e){e=document.createElement('li');e.dataset.id=n.id}
+    const redo=e.dataset.full!==full&&!(typing&&e.dataset.sig===sig);
+    if(redo){e.innerHTML=noteHTML(n);e.dataset.sig=sig;e.dataset.full=full}
+    e.className=[n.s,n.done?'done':'',st.sort&&st.cur===n.id?'cur':'',ed===n.id?'edit':'',fresh===n.id?'fresh':''].join(' ').trim();
+    if(box.children[ix]!==e)box.insertBefore(e,box.children[ix]||null);
+    if(redo)e.querySelectorAll('textarea').forEach(grow);
+  });
+  have.forEach(e=>e.remove());fresh=null;freshTick=false;
+  const put=(e,h)=>{if(e.dataset.h!==h){e.innerHTML=h;e.dataset.h=h}};
+  put($('foot'),st.sort||!l.length||left?'':'<button class="quiet" data-foot="sort">Upravit třídění</button>'+(ok?'<button class="quiet" data-foot="untick">Zrušit fajfku</button>':''));
+  $('foot').hidden=!$('foot').innerHTML;
+  $('writer').hidden=st.sort||(!isToday&&ok);
+  const c=st.sort?(left||ok?'':'tick'):left?'sort':l.length&&!ok?'tick':'';
+  $('corner').hidden=!c;$('corner').dataset.a=c;$('corner').textContent=c==='tick'?'Dát fajfku':'Roztřídit den';
+}
+function renderArch(){
+  const all=dates(),t=today(),[y,m]=st.month.split('-').map(Number);
+  $('mname').textContent=cap(new Date(y,m-1,1).toLocaleDateString('cs-CZ',{month:'long'}));$('myear').textContent=y;
+  $('mnext').disabled=st.month>=t.slice(0,7);
+  $('mprev').disabled=!all.length||st.month<=all[0].slice(0,7);
+  let g=['po','út','st','čt','pá','so','ne'].map(x=>`<i>${x}</i>`).join('')+'<b></b>'.repeat((new Date(y,m-1,1).getDay()+6)%7);
+  for(let i=1,n=new Date(y,m,0).getDate();i<=n;i++){
+    const d=st.month+'-'+p2(i),has=all.includes(d),ok=has&&complete(d);
+    g+=`<button data-d="${d}" ${has||d===t?'':'disabled'} aria-label="${short(d)}${ok?', s fajfkou':has?', bez fajfky':''}"><span class="${d===t?'now':''}">${i}</span>${ok?TICK:''}</button>`;
+  }
+  $('grid').innerHTML=g;
+}
+
+/* ---------- ovládání ---------- */
+function grow(t){if(CSS.supports('field-sizing','content'))return;t.style.height='auto';t.style.height=t.scrollHeight+'px'}
+function mark(d,id,s){
+  const n=notes(d).find(n=>n.id===id);if(!n)return;
+  const v=n.s===s?'':s;
+  fresh=v?id:null;
+  setNote(d,id,{s:v,at:v==='x'?today():'',done:false});
+  if(v&&v!=='i')st.cur=nextOpen(d,id);
+  render();
+  if(v==='i')$('more-'+id)?.focus();else follow();
+}
+function follow(){
+  if(!st.sort)return;
+  if(st.cur)document.querySelector('#notes .cur')?.scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+  else $('corner').focus({preventScroll:true});
+}
+function addNote(refocus=true){
+  const t=$('draft'),text=t.value.trim();if(!text)return;
+  const now=Date.now(),id=now.toString(36)+Math.random().toString(36).slice(2,6);
+  t.value='';LS.set('zapisnik-draft','');$('add').hidden=true;grow(t);
+  setNote(st.date,id,{text,t:now,s:'',at:'',done:false,more:''});
+  render();if(refocus){t.focus();t.scrollIntoView({block:'nearest'})}
+}
+function closeEdit(){
+  if(!ed)return;const id=ed,t=$('edit');ed=null;save.now();
+  if(t&&!t.value.trim())remove(id);render();
+}
+function remove(id){
+  lastDel=[st.date,id];ed=null;setNote(st.date,id,{del:true});render();
+  toast('Poznámka smazána',true);
+}
+function toast(t,undo){$('toast').firstElementChild.textContent=t;$('undo').hidden=!undo;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,6000)}
+// psaní do poznámky se ukládá po krátké pauze
+const save={q:null,t:0,put(d,id,p){if(this.q&&(this.q[1]!==id))this.now();this.q=[d,id,{...this.q?.[2],...p}];clearTimeout(this.t);this.t=setTimeout(()=>this.now(),700)},now(){clearTimeout(this.t);if(this.q){const q=this.q;this.q=null;setNote(...q)}}};
+
+$('writer').onsubmit=e=>{e.preventDefault();addNote()};
+$('draft').oninput=e=>{grow(e.target);LS.set('zapisnik-draft',e.target.value);$('add').hidden=!e.target.value.trim()};
+$('draft').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();addNote()}};
+$('add').addEventListener('pointerdown',e=>e.preventDefault()); // klávesnice zůstane otevřená
+for(const [e,on] of [['focusin',1],['focusout',0]])addEventListener(e,x=>{if(x.target.tagName==='TEXTAREA')document.body.classList.toggle('typing',!!on)});
+$('corner').onclick=e=>{addNote(false);foot($('corner').dataset.a)};
+$('back').onclick=()=>foot('stop');
+$('notes').addEventListener('pointerdown',e=>{if(ed&&e.target.closest('.do'))e.preventDefault()});
+$('notes').onclick=e=>{
+  const b=e.target.closest('[data-do]'),id=e.target.closest('li')?.dataset.id,a=b?.dataset.do;if(!a)return;
+  if(a==='pick'){
+    if(st.sort){st.cur=id;render()}
+    else{if(ed)closeEdit();ed=id;render();const t=$('edit');t?.focus();t?.setSelectionRange(t.value.length,t.value.length)}
+  }else if(a==='ok')closeEdit();
+  else if(a==='del')remove(id);
+  else if(a==='skip'){save.now();st.cur=nextOpen(st.date,id);document.activeElement?.blur();render();follow()}
+  else if(a==='wrote'){const n=notes(st.date).find(n=>n.id===id);setNote(st.date,id,{done:!n.done,at:n.done?'':today()});render()}
+  else mark(st.date,id,a);
+};
+$('notes').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;grow(e.target);const v=e.target.value;if(f==='text'&&!v.trim()){save.now();return}save.put(st.date,e.target.closest('li').dataset.id,{[f]:v})});
+$('notes').addEventListener('keydown',e=>{if(e.target.id==='edit'&&((e.key==='Enter'&&!e.shiftKey&&!e.isComposing)||e.key==='Escape')){e.preventDefault();e.stopPropagation();closeEdit()}});
+$('notes').addEventListener('focusout',e=>{if(e.target.id==='edit')setTimeout(()=>{if(document.activeElement?.id!=='edit')closeEdit()});else if(e.target.dataset.f)save.now()});
+$('foot').onclick=e=>foot(e.target.closest('[data-foot]')?.dataset.foot);
+function foot(a){
+  if(a==='sort'){st.sort=true;st.cur=nextOpen(st.date,null)||notes(st.date)[0]?.id;render();follow()}
+  if(a==='stop'){st.sort=false;render()}
+  if(a==='tick'){st.sort=false;freshTick=true;patch(st.date,{done:Date.now(),dm:Date.now()});render();scrollTo({top:0,behavior:'smooth'})}
+  if(a==='untick'){patch(st.date,{done:0,dm:Date.now()});render()}
+}
+$('undo').onclick=()=>{if(lastDel)setNote(...lastDel,{del:false});$('toast').hidden=true;render()};
+for(const i of ['prev','next'])$(i).onclick=e=>go(e.currentTarget.dataset.d);
+$('grid').onclick=e=>{const d=e.target.closest('[data-d]')?.dataset.d;if(d)go(d)};
+const shift=n=>{const [y,m]=st.month.split('-').map(Number);st.month=key(new Date(y,m-1+n,1)).slice(0,7);render()};
+$('mprev').onclick=()=>shift(-1);$('mnext').onclick=()=>shift(1);
+addEventListener('keydown',e=>{
+  if(st.view!=='day'||/TEXTAREA|INPUT/.test(e.target.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==='ArrowLeft'&&!$('prev').disabled)$('prev').click();
+  if(e.key==='ArrowRight'&&!$('next').disabled)$('next').click();
+  if(!st.sort)return;
+  const s={1:'x',2:'o',3:'i'}[e.key];
+  if(s&&st.cur){e.preventDefault();mark(st.date,st.cur,s)}
+  if(e.key==='Escape'){st.sort=false;render()}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const l=notes(st.date),i=l.findIndex(n=>n.id===st.cur),n=l[Math.max(0,Math.min(l.length-1,i+(e.key==='ArrowDown'?1:-1)))];if(n){st.cur=n.id;render();follow()}}
+});
+// klávesnice telefonu nesmí psaní zakrýt
+if(window.visualViewport){const v=visualViewport,f=()=>{$('corner').style.bottom=Math.max(0,innerHeight-v.height-v.offsetTop)+'px'};v.addEventListener('resize',f);v.addEventListener('scroll',f)}
+addEventListener('hashchange',()=>{save.now();route()});
+addEventListener('pagehide',()=>save.now());
+// po půlnoci se otevře nová stránka
+function roll(){const t=today();if(t!==shown){const was=shown;shown=t;if(st.view==='day'&&st.date===was&&!st.sort&&!ed)st.date=t;render()}}
+setInterval(roll,30000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save.now();else{roll();pump()}sync()});
+
+/* ---------- start ---------- */
+function loadPend(k){try{const v=JSON.parse(LS.get(k)||'{}');if(obj(v))pend=merge(v,pend)}catch{}}
+/* Samostatná verze (data-local na <html>): poznámky jsou v databázi prohlížeče v tomto zařízení. */
+const LOCAL='local' in document.documentElement.dataset;
+function connectLocal(){
+  const fail=()=>say('Prohlížeč nedovolil uložit data. Nejčastěji za to může anonymní okno.');
+  let r;try{r=indexedDB.open('zapisnik',1)}catch{return fail()}
+  r.onerror=fail;
+  r.onupgradeneeded=()=>r.result.createObjectStore('days');
+  r.onsuccess=()=>{
+    const idb=r.result,ch='BroadcastChannel' in self?new BroadcastChannel('zapisnik'):null;
+    const load=()=>{const m={},q=idb.transaction('days').objectStore('days').openCursor();q.onerror=fail;q.onsuccess=()=>{const c=q.result;if(c){m[c.key]=c.value;c.continue()}else{server=m;const first=!loaded;loaded=true;render();if(first)sync()}}};
+    col={doc:id=>({update:p=>new Promise((ok,no)=>{
+      const tx=idb.transaction('days','readwrite'),s=tx.objectStore('days'),g=s.get(id);
+      g.onsuccess=()=>s.put(merge(g.result||{date:id,done:0,notes:{}},p),id);
+      tx.oncomplete=()=>{ch?.postMessage(1);ok()};
+      tx.onabort=()=>no({code:tx.error?.name==='QuotaExceededError'?'quota_exceeded':'unavailable'});
+    })})};
+    if(ch)ch.onmessage=load;
+    load();pump();navigator.storage?.persist?.().catch(()=>{});
+  };
+}
+async function connect(){
+  const slow=setTimeout(()=>{if(!loaded)say('Zápisník se zatím nedaří načíst. Psát můžeš dál, poznámky drží tento prohlížeč a uloží se po připojení.')},10000);
+  try{
+    const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]),uid=db&&await user?.id();
+    if(!uid)throw 0;
+    const old=PK;PK='zapisnik-ceka-'+uid;loadPend(PK);keep();LS.set(old,'');
+    col=db.collection('data/users/'+uid);
+    col.orderBy('date','desc').limit(1000).onSnapshot(s=>{
+      const m={};for(const x of s.docs){const v=x.data();if(/^\d{4}-\d\d-\d\d$/.test(x.id)&&obj(v))m[x.id]=v}
+      server=m;
+      if(!s.metadata.fromCache){loaded=true;clearTimeout(slow);if(!Object.keys(pend).length)say('')}
+      render();
+    },()=>{clearTimeout(slow);say('Spojení se zápisníkem se přerušilo. Otevři stránku znovu, neuložené poznámky v tomto prohlížeči zůstanou.')});
+    pump();
+  }catch{clearTimeout(slow);say('Zápisník se nepodařilo připojit. Přihlas se do Claude a otevři stránku znovu. Co teď napíšeš, zatím drží jen tento prohlížeč.')}
+}
+/* ---------- záloha ---------- */
+async function exporter(){
+  let out;
+  if(LOCAL)out=async(name,data,type)=>{
+    const f=new File([data],name,{type});
+    if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+  };
+  else{const dl=await window.claude?.use?.('downloads').catch(()=>null);if(!dl)return;out=async(filename,data)=>{try{await dl.save({filename,data})}catch{}}}
+  $('backup').hidden=false;
+  $('backup').onclick=()=>{save.now();const days={};for(const d of new Set([...Object.keys(server),...Object.keys(busy),...Object.keys(pend)]))days[d]=day(d);out('zapisnik-zaloha-'+today()+'.json',JSON.stringify({app:'zapisnik',days}),'application/json')};
+}
+$('restore').onclick=()=>$('file').click();
+// Slévání: u každé poznámky vyhraje novější verze, nic se nemaže. Používá ho záloha i synchronizace.
+function absorb(days){
+  let c=0;const num=v=>Number.isFinite(v)?v:0,str=v=>typeof v==='string'?v.slice(0,20000):'',got=[];
+  for(const [d,v] of Object.entries(obj(days)?days:{})){
+    if(!/^\d{4}-\d\d-\d\d$/.test(d)||!obj(v))continue;
+    const have=day(d),p={notes:{}};
+    for(const [id,n] of Object.entries(obj(v.notes)?v.notes:{})){
+      if(!/^[a-z0-9]{1,40}$/.test(id)||!obj(n))continue;
+      const h=have.notes?.[id],q={},f={};
+      const v={text:str(n.text),s:['x','o','i'].includes(n.s)?n.s:'',at:/^\d{4}-\d\d-\d\d$/.test(n.at)?n.at:'',done:!!n.done,more:str(n.more),del:!!n.del};
+      for(const g in PART)if(!h||stamp(n,g)>stamp(h,g)){for(const k of PART[g])q[k]=v[k];f[g]=stamp(n,g)}
+      if(!Object.keys(q).length)continue;
+      if(h&&!h.f)for(const g in PART)f[g]??=stamp(h,g);
+      p.notes[id]={...q,f,m:Math.max(num(n.m),h?.m||0),...(h?{}:{t:num(n.t)})};c++;
+    }
+    if((num(v.dm)||num(v.done))>(have.dm||have.done||0)){p.done=num(v.done);p.dm=num(v.dm)||num(v.done)}
+    if(Object.keys(p.notes).length||'done' in p){pend[d]=merge(pend[d]||{},p);got.push(d)}
+  }
+  if(got.length){keep();pump();render()}
+  return [c,got];
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(!loaded)return toast('Počkej, až se zápisník načte');
+  let D;try{D=JSON.parse(await f.text())}catch{}
+  if(D?.app!=='zapisnik'||!obj(D.days))return toast('Tohle není záloha zápisníku');
+  const [c,got]=absorb(D.days);got.forEach(touch);
+  toast(c?'Nahráno: '+pl(c,'poznámka','poznámky','poznámek'):'Všechno už tu je');
+};
+
+/* ---------- synchronizace přes GitHub (jen samostatná verze) ----------
+   Jeden soubor na měsíc v soukromém repozitáři. Nejdřív se stáhne, co se změnilo jinde, a slije se s tím, co je tady,
+   pak se nahrají měsíce změněné v tomto zařízení. dirty = co se ještě nenahrálo, sha = verze, které už tu jsou. */
+const SK='zapisnik-sync';
+let sy=null,syBusy=false,syAgain=false,syT=0,syErr='';
+const allDays=()=>[...new Set([...Object.keys(server),...Object.keys(busy),...Object.keys(pend)])];
+const sySave=()=>LS.set(SK,sy?JSON.stringify(sy):'');
+function syLoad(){try{const v=JSON.parse(LS.get(SK)||'null');sy=v?.repo&&v.token?{sha:{},dirty:{},last:0,...v}:null}catch{sy=null}}
+function touch(d){if(!sy)return;const k=d.slice(0,7);sy.dirty[k]=(sy.dirty[k]||0)+1;sySave();clearTimeout(syT);syT=setTimeout(sync,4000)}
+const enc=t=>{const b=new TextEncoder().encode(t);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s)};
+const dec=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+async function gh(S,path,body){
+  const r=await fetch('https://api.github.com/repos/'+S.repo+path,{method:body?'PUT':'GET',cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+S.token},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw{status:r.status,write:!!body};
+  return r.json();
+}
+const syWhy=e=>e?.status===401?'GitHub token odmítl. Nejspíš vypršel nebo je špatně zkopírovaný.':e?.write&&(e.status===403||e.status===404)?'Token nesmí do repozitáře zapisovat. Potřebuje oprávnění Contents: Read and write.':e?.status===404?'Repozitář se nenašel. Zkontroluj název a jestli k němu má token přístup.':e?.status===403||e?.status===429?'GitHub teď požadavek odmítl. Zkusím to později.':e?.status?'GitHub vrátil chybu '+e.status+'. Zkusím to později.':e?.file?'Soubor '+e.file+' v repozitáři je poškozený.':'GitHub není dostupný. Zkusím to, až bude připojení.';
+async function sync(){
+  if(!LOCAL||!sy||!loaded)return;
+  if(syBusy){syAgain=true;return}
+  const S=sy,store=()=>{if(sy===S)sySave()};syBusy=true;clearTimeout(syT);save.now();
+  try{
+    for(let go=0;go<4;go++){
+      let list;
+      try{list=await gh(S,'/contents')}catch(e){if(e?.status!==404)throw e;await gh(S,'');list=[]} // prázdný repozitář
+      const there={};for(const f of list)if(/^\d{4}-\d\d\.json$/.test(f.name))there[f.name.slice(0,7)]=f.sha;
+      for(const k in there)if(S.sha[k]!==there[k]){
+        const x=await gh(S,'/contents/'+k+'.json');let D;
+        try{D=JSON.parse(dec(x.content))}catch{}
+        if(D?.app!=='zapisnik')throw{file:k+'.json'};
+        if(sy!==S)return;
+        absorb(D.days);S.sha[k]=x.sha;store();
+      }
+      let clash=false;
+      for(const k of Object.keys(S.dirty)){
+        const n=S.dirty[k],days={};for(const d of allDays().sort())if(d.startsWith(k))days[d]=day(d);
+        if(Object.keys(days).length){
+          try{const x=await gh(S,'/contents/'+k+'.json',{message:'Zápisník '+k,content:enc(JSON.stringify({app:'zapisnik',days},null,1)),...(there[k]?{sha:there[k]}:{})});S.sha[k]=x.content.sha}
+          catch(e){if(e?.status!==409&&e?.status!==422)throw e;clash=true;break} // mezitím zapsalo jiné zařízení
+        }
+        if(S.dirty[k]===n)delete S.dirty[k];store();
+      }
+      if(!clash)break;
+      await new Promise(r=>setTimeout(r,700*(go+1)));
+    }
+    S.last=Date.now();store();
+    if(syErr&&!Object.keys(pend).length)say('');syErr='';
+  }catch(e){
+    syErr=syWhy(e);
+    if(e?.status===401||(e?.write&&e.status!==429)||(e?.status===404))say('Synchronizace nefunguje. '+syErr);
+  }finally{
+    syBusy=false;syShow();
+    if(syAgain){syAgain=false;clearTimeout(syT);syT=setTimeout(sync,1500)}
+  }
+}
+function syShow(){
+  $('syopen').hidden=!LOCAL;$('syoff').hidden=!!sy;$('syon').hidden=!sy;
+  if(sy){
+    const w=Object.keys(sy.dirty).length,t=sy.last&&new Date(sy.last);
+    $('syinfo').textContent='Propojeno s '+sy.repo+'. '+(syBusy?'Synchronizuji…':t?'Naposledy '+(key(t)===today()?'dnes':short(key(t)))+' v '+t.getHours()+':'+p2(t.getMinutes())+(w?', nové změny čekají na odeslání.':'.'):'');
+  }
+  $('symsg').textContent=syErr;$('symsg').hidden=!syErr;
+}
+$('syopen').onclick=()=>{const u=location.hostname.match(/^([\w-]+)\.github\.io$/);if(!sy&&!$('syrepo').value&&u)$('syrepo').value=u[1]+'/zapisnik-data';syShow();$('sy').showModal()};
+$('sy').onclick=e=>{
+  if(e.target===$('sy'))return $('sy').close();
+  const a=e.target.closest('[data-sy]')?.dataset.sy;
+  if(a==='close')$('sy').close();
+  if(a==='now'){sync();syShow()}
+  if(a==='off'){sy=null;syErr='';sySave();say('');syShow()}
+};
+$('syform').onsubmit=async e=>{
+  e.preventDefault();
+  const m=$('syrepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/(\.git)?\/*$/,'').match(/^[\w.-]+\/[\w.-]+$/);
+  syErr='';
+  if(!m){syErr='Repozitář napiš jako jmeno/nazev.';return syShow()}
+  if(!loaded){syErr='Počkej, až se zápisník načte.';return syShow()}
+  const S={repo:m[0],token:$('sytoken').value.trim(),sha:{},dirty:{},last:0};
+  $('sygo').disabled=true;
+  try{
+    const r=await gh(S,'');
+    if(!r.private)syErr='Tenhle repozitář je veřejný, poznámky by si mohl přečíst kdokoli. Použij soukromý.';
+    else{for(const d of allDays())S.dirty[d.slice(0,7)]=1;sy=S;sySave();$('sytoken').value='';sync()}
+  }catch(x){syErr=syWhy(x)}
+  $('sygo').disabled=false;syShow();
+};
+addEventListener('storage',e=>{if(e.key===SK&&!syBusy){syLoad();syShow()}});
+addEventListener('online',()=>sync());
+setInterval(()=>{if(!document.hidden)sync()},60000);
+
+function start(h){
+  if(obj(h)){for(const k of ['sort','cur','month'])if(k in h)st[k]=h[k];}
+  loadPend(PK);
+  $('draft').value=LS.get('zapisnik-draft')||h?.draft||'';$('add').hidden=!$('draft').value.trim();grow($('draft'));
+  const m=location.hash.match(/^#den-(\d{4}-\d\d-\d\d)$/);
+  st.view=location.hash==='#archiv'?'arch':'day';if(m&&m[1]<today())st.date=m[1];
+  render();
+  if(matchMedia('(hover:hover) and (pointer:fine)').matches&&st.view==='day'&&!st.sort)$('draft').focus({preventScroll:true});
+  exporter();
+  if(LOCAL){syLoad();syShow();connectLocal()}
+  else if(window.claude?.use)connect();else say('Zápisník se nepodařilo připojit. Co teď napíšeš, zatím drží jen tento prohlížeč.');
+}
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({sort:st.sort,cur:st.cur,month:st.month,draft:$('draft').value}));
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body>
+</html>
